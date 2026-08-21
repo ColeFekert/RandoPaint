@@ -64,6 +64,10 @@ export function Canvas() {
   const traveledRef = useRef(0)
   const segIndexRef = useRef(0)
   const baseSeedRef = useRef(0)
+  // How many entries of the strokes array are already painted onto the
+  // canvas bitmap — see the "paint new strokes" effect below for why this
+  // matters.
+  const paintedCountRef = useRef(0)
 
   const strokes = useAppStore((s) => s.strokes)
   const soundEnabled = useAppStore((s) => s.soundEnabled)
@@ -97,7 +101,9 @@ export function Canvas() {
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      redrawAll(ctx, width, height, useAppStore.getState().strokes)
+      const currentStrokes = useAppStore.getState().strokes
+      redrawAll(ctx, width, height, currentStrokes)
+      paintedCountRef.current = currentStrokes.length
     }
 
     resize()
@@ -106,16 +112,35 @@ export function Canvas() {
     return () => observer.disconnect()
   }, [])
 
-  // Redraw whenever the persisted stroke log changes underneath us (e.g. Clear),
-  // but not while a stroke is actively being drawn — that's rendered live instead.
+  // Paint whatever's new in the stroke log since we last painted — NOT a
+  // full replay. A stroke drawn by hand here was already painted pixel by
+  // pixel live during the drag (see endStroke, which bumps paintedCountRef
+  // immediately after logging it), so there's nothing left to do for it.
+  // The only strokes this actually needs to paint are ones that arrived
+  // without ever being live-drawn in this session — a chaos confetti burst
+  // (addStrokes) being the one case. A full redrawAll() here would replay
+  // the *entire* history on every single stroke, which is fine for a
+  // handful of strokes but turns painting a long session into an O(n²)
+  // slog — exactly what caused the freeze after a lot of drawing.
   useEffect(() => {
     if (drawingRef.current) return
     const canvas = canvasRef.current
     const container = containerRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !container || !ctx) return
-    const { width, height } = container.getBoundingClientRect()
-    redrawAll(ctx, width, height, strokes)
+
+    if (strokes.length < paintedCountRef.current) {
+      // Shrank — only happens via Clear. Full rebuild from a blank canvas.
+      const { width, height } = container.getBoundingClientRect()
+      redrawAll(ctx, width, height, strokes)
+      paintedCountRef.current = strokes.length
+      return
+    }
+
+    for (let i = paintedCountRef.current; i < strokes.length; i++) {
+      renderStroke(ctx, strokes[i])
+    }
+    paintedCountRef.current = strokes.length
   }, [strokes])
 
   function handlePointerDown(e: ReactPointerEvent<HTMLCanvasElement>): void {
@@ -168,6 +193,11 @@ export function Canvas() {
     drawingRef.current = false
     canvasRef.current?.releasePointerCapture(e.pointerId)
     addStroke(stroke)
+    // This stroke was already painted live, segment by segment, during the
+    // drag — mark it painted so the "paint new strokes" effect above
+    // doesn't redundantly render it again (which for a semi-transparent
+    // stroke would also visibly double it up, not just waste time).
+    paintedCountRef.current += 1
     currentStrokeRef.current = null
     lastPointRef.current = null
   }
