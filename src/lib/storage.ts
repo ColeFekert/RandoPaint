@@ -1,6 +1,60 @@
-import type { Stroke } from '../types'
+import { BLEND_MODES, BRUSH_SHAPES, COLOR_MODES, EFFECT_TOOLS } from '../types'
+import type { Stroke, StrokePoint, ToolKind, ToolState } from '../types'
 
-const STROKES_KEY = 'randopaint:strokes:v1'
+// Bumped whenever ToolState's shape changes (most recently: kind/color2/
+// colorMode/blendMode/filter were added) — old data under a previous key is
+// simply never read, rather than crashing on a shape it doesn't expect.
+// isValidStroke() below is the second line of defense, for any future
+// mismatch that isn't a clean version bump (a hand-edited value, a bug that
+// wrote a malformed stroke, etc).
+const STROKES_KEY = 'randopaint:strokes:v2'
+
+function isToolKind(value: unknown): value is ToolKind {
+  if (typeof value !== 'object' || value === null || !('type' in value)) return false
+  const kind = value as { type: unknown }
+  if (kind.type === 'brush') {
+    return 'shape' in value && typeof (value as { shape: unknown }).shape === 'string' && (BRUSH_SHAPES as readonly string[]).includes((value as { shape: string }).shape)
+  }
+  if (kind.type === 'effect') {
+    return 'effect' in value && typeof (value as { effect: unknown }).effect === 'string' && (EFFECT_TOOLS as readonly string[]).includes((value as { effect: string }).effect)
+  }
+  return false
+}
+
+function isToolState(value: unknown): value is ToolState {
+  if (typeof value !== 'object' || value === null) return false
+  const tool = value as Record<string, unknown>
+  return (
+    isToolKind(tool.kind) &&
+    typeof tool.size === 'number' &&
+    typeof tool.opacity === 'number' &&
+    typeof tool.color === 'string' &&
+    typeof tool.color2 === 'string' &&
+    typeof tool.colorMode === 'string' &&
+    (COLOR_MODES as readonly string[]).includes(tool.colorMode) &&
+    typeof tool.blendMode === 'string' &&
+    (BLEND_MODES as readonly string[]).includes(tool.blendMode as GlobalCompositeOperation) &&
+    typeof tool.filter === 'string'
+  )
+}
+
+function isStrokePoint(value: unknown): value is StrokePoint {
+  if (typeof value !== 'object' || value === null) return false
+  const point = value as Record<string, unknown>
+  return typeof point.x === 'number' && typeof point.y === 'number' && typeof point.pressure === 'number'
+}
+
+function isStroke(value: unknown): value is Stroke {
+  if (typeof value !== 'object' || value === null) return false
+  const stroke = value as Record<string, unknown>
+  return (
+    typeof stroke.id === 'string' &&
+    isToolState(stroke.tool) &&
+    Array.isArray(stroke.points) &&
+    stroke.points.length > 0 &&
+    stroke.points.every(isStrokePoint)
+  )
+}
 
 export function saveStrokes(strokes: Stroke[]): void {
   try {
@@ -15,7 +69,16 @@ export function loadStrokes(): Stroke[] {
     const raw = localStorage.getItem(STROKES_KEY)
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as Stroke[]) : []
+    if (!Array.isArray(parsed)) return []
+
+    const valid = parsed.filter(isStroke)
+    if (valid.length !== parsed.length) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `RandoPaint: discarded ${parsed.length - valid.length} saved stroke(s) that didn't match the current data format.`,
+      )
+    }
+    return valid
   } catch {
     return []
   }
