@@ -1,22 +1,97 @@
-export const BRUSH_TYPES = ['round', 'square', 'calligraphy', 'spray', 'star'] as const
-export type BrushType = (typeof BRUSH_TYPES)[number]
+// Paint brushes: leave color behind them.
+export const BRUSH_SHAPES = [
+  'round',
+  'square',
+  'triangle',
+  'diamond',
+  'calligraphy',
+  'spray',
+  'star',
+  'heart',
+  'confetti',
+  'dashed',
+  'hairy',
+] as const
+export type BrushShape = (typeof BRUSH_SHAPES)[number]
 
-export const BRUSH_ICONS: Record<BrushType, string> = {
+// Effect tools: manipulate whatever's already on the canvas instead of
+// depositing color.
+export const EFFECT_TOOLS = ['eraser', 'blur', 'invert', 'smear', 'pixelate', 'posterize'] as const
+export type EffectTool = (typeof EFFECT_TOOLS)[number]
+
+export type ToolKind = { type: 'brush'; shape: BrushShape } | { type: 'effect'; effect: EffectTool }
+
+export function toolKindKey(kind: ToolKind): string {
+  return kind.type === 'brush' ? kind.shape : kind.effect
+}
+
+export const TOOL_ICONS: Record<string, string> = {
   round: '🟢',
   square: '◼️',
+  triangle: '🔺',
+  diamond: '🔷',
   calligraphy: '🖋️',
   spray: '💨',
   star: '⭐',
+  heart: '💗',
+  confetti: '🎊',
+  dashed: '➖',
+  hairy: '🧶',
+  eraser: '🧽',
+  blur: '🌫️',
+  invert: '🌗',
+  smear: '👆',
+  pixelate: '🧩',
+  posterize: '🎚️',
 }
 
+export const COLOR_MODES = ['solid', 'gradient', 'rainbow'] as const
+export type ColorMode = (typeof COLOR_MODES)[number]
+
+export const BLEND_MODES: GlobalCompositeOperation[] = [
+  'source-over',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color-dodge',
+  'color-burn',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'soft-light',
+  'hard-light',
+]
+
+/** CSS `filter` strings applied per-stroke via the canvas 2D context's `filter` property. */
+export const FILTERS: string[] = [
+  'none',
+  'blur(1.5px)',
+  'blur(3px)',
+  'contrast(160%)',
+  'saturate(220%)',
+  'sepia(60%)',
+  'grayscale(70%)',
+  'hue-rotate(90deg)',
+  'hue-rotate(200deg)',
+  'drop-shadow(2px 2px 3px rgba(0,0,0,0.35))',
+]
+
 export interface ToolState {
-  brush: BrushType
-  /** Base brush size in px, before pressure is factored in. */
+  kind: ToolKind
+  /** Base brush/effect radius in px, before pressure is factored in. */
   size: number
   /** 0-1 */
   opacity: number
-  /** Any valid CSS color string. */
   color: string
+  /** Secondary color — used by gradient colorMode and by the confetti brush. */
+  color2: string
+  colorMode: ColorMode
+  blendMode: GlobalCompositeOperation
+  /** CSS filter string, or 'none'. Only applied for paint brushes, not effect tools. */
+  filter: string
 }
 
 export interface StrokePoint {
@@ -33,4 +108,4 @@ export interface Stroke {
 }
 
 /** The tool properties a random button (or Surprise Mode) can reroll. */
-export type RandomizableProp = 'brush' | 'size' | 'opacity' | 'color'
+export type RandomizableProp = 'tool' | 'size' | 'opacity' | 'color' | 'style'

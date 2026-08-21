@@ -1,7 +1,7 @@
 import { create } from 'zustand'
+import { BLEND_MODES, COLOR_MODES, FILTERS } from '../types'
 import type { RandomizableProp, Stroke, ToolState } from '../types'
-import { BRUSH_TYPES } from '../types'
-import { pick, randFloat, randInt, randomColor } from '../lib/random'
+import { pick, randFloat, randInt, randomColor, randomToolKind } from '../lib/random'
 import { clearSavedStrokes, loadStrokes, saveStrokes } from '../lib/storage'
 
 export type ChaosEffect = 'invert' | 'flash' | 'confetti' | 'shake'
@@ -22,10 +22,14 @@ function randomOpacity(): number {
 
 function randomTool(): ToolState {
   return {
-    brush: pick(BRUSH_TYPES),
+    kind: randomToolKind(),
     size: randomSize(),
     opacity: randomOpacity(),
     color: randomColor(),
+    color2: randomColor(),
+    colorMode: pick(COLOR_MODES),
+    blendMode: pick(BLEND_MODES),
+    filter: pick(FILTERS),
   }
 }
 
@@ -45,6 +49,7 @@ interface AppState {
   randomize: (props: RandomizableProp[]) => void
   randomizeAll: () => void
   addStroke: (stroke: Stroke) => void
+  addStrokes: (strokes: Stroke[]) => void
   clearCanvas: () => void
   toggleSound: () => void
   setSurpriseActive: (active: boolean) => void
@@ -59,7 +64,7 @@ export const useAppStore = create<AppState>((set) => ({
   soundEnabled: true,
 
   surpriseActive: false,
-  surpriseProps: { brush: true, size: true, opacity: true, color: true },
+  surpriseProps: { tool: true, size: true, opacity: true, color: true, style: true },
   surpriseChaos: false,
 
   chaosEvent: null,
@@ -68,10 +73,18 @@ export const useAppStore = create<AppState>((set) => ({
     set((state) => {
       const next: ToolState = { ...state.tool }
       for (const prop of props) {
-        if (prop === 'brush') next.brush = pick(BRUSH_TYPES)
+        if (prop === 'tool') next.kind = randomToolKind()
         if (prop === 'size') next.size = randomSize()
         if (prop === 'opacity') next.opacity = randomOpacity()
-        if (prop === 'color') next.color = randomColor()
+        if (prop === 'color') {
+          next.color = randomColor()
+          next.color2 = randomColor()
+        }
+        if (prop === 'style') {
+          next.colorMode = pick(COLOR_MODES)
+          next.blendMode = pick(BLEND_MODES)
+          next.filter = pick(FILTERS)
+        }
       }
       return { tool: next }
     }),
@@ -81,6 +94,13 @@ export const useAppStore = create<AppState>((set) => ({
   addStroke: (stroke) =>
     set((state) => {
       const strokes = [...state.strokes, stroke]
+      saveStrokes(strokes)
+      return { strokes }
+    }),
+
+  addStrokes: (newStrokes) =>
+    set((state) => {
+      const strokes = [...state.strokes, ...newStrokes]
       saveStrokes(strokes)
       return { strokes }
     }),

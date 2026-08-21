@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { drawStrokeSegment } from '../lib/brushes'
 import { canvasElementRef } from '../lib/canvasRef'
+import { hashString } from '../lib/prng'
 import { pick, randFloat, randInt, randomColor } from '../lib/random'
-import { playRandomBlip } from '../lib/sound'
+import { renderSegment, renderStroke } from '../lib/renderStroke'
+import { playToolSound } from '../lib/sound'
 import { useAppStore } from '../state/useAppStore'
-import { BRUSH_TYPES } from '../types'
+import { BLEND_MODES, COLOR_MODES } from '../types'
 import type { Stroke, StrokePoint, ToolState } from '../types'
 
 function redrawAll(ctx: CanvasRenderingContext2D, width: number, height: number, strokes: Stroke[]): void {
@@ -18,13 +19,7 @@ function redrawAll(ctx: CanvasRenderingContext2D, width: number, height: number,
   ctx.fillRect(0, 0, width, height)
 
   for (const stroke of strokes) {
-    if (stroke.points.length === 1) {
-      drawStrokeSegment(ctx, stroke.tool, stroke.points[0], stroke.points[0])
-      continue
-    }
-    for (let i = 1; i < stroke.points.length; i++) {
-      drawStrokeSegment(ctx, stroke.tool, stroke.points[i - 1], stroke.points[i])
-    }
+    renderStroke(ctx, stroke)
   }
 }
 
@@ -37,6 +32,27 @@ function pointFromEvent(canvas: HTMLCanvasElement, native: PointerEvent): Stroke
   }
 }
 
+function distance(a: StrokePoint, b: StrokePoint): number {
+  return Math.hypot(b.x - a.x, b.y - a.y)
+}
+
+/** A single-point "stamp" stroke, logged like any other stroke so it
+ * survives redraws (resize, reload) instead of vanishing the next time the
+ * canvas gets rebuilt from the stroke log. */
+function randomStampStroke(x: number, y: number): Stroke {
+  const tool: ToolState = {
+    kind: { type: 'brush', shape: pick(['star', 'confetti', 'diamond', 'triangle', 'heart'] as const) },
+    size: randInt(6, 30),
+    opacity: randFloat(0.6, 1),
+    color: randomColor(),
+    color2: randomColor(),
+    colorMode: pick(COLOR_MODES),
+    blendMode: pick(BLEND_MODES),
+    filter: 'none',
+  }
+  return { id: `${Date.now()}-${Math.random()}`, tool, points: [{ x, y, pressure: 1 }] }
+}
+
 export function Canvas() {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -45,11 +61,15 @@ export function Canvas() {
   const drawingRef = useRef(false)
   const currentStrokeRef = useRef<Stroke | null>(null)
   const lastPointRef = useRef<StrokePoint | null>(null)
+  const traveledRef = useRef(0)
+  const segIndexRef = useRef(0)
+  const baseSeedRef = useRef(0)
 
   const strokes = useAppStore((s) => s.strokes)
   const soundEnabled = useAppStore((s) => s.soundEnabled)
   const chaosEvent = useAppStore((s) => s.chaosEvent)
   const addStroke = useAppStore((s) => s.addStroke)
+  const addStrokes = useAppStore((s) => s.addStrokes)
 
   // Keep the shared canvas element handle (used by the toolbar's Export button) in sync.
   useEffect(() => {
@@ -108,11 +128,18 @@ export function Canvas() {
     const point = pointFromEvent(canvas, e.nativeEvent)
 
     drawingRef.current = true
-    currentStrokeRef.current = { id: `${Date.now()}-${Math.random()}`, tool, points: [point] }
+    const stroke: Stroke = { id: `${Date.now()}-${Math.random()}`, tool, points: [point] }
+    currentStrokeRef.current = stroke
     lastPointRef.current = point
+    traveledRef.current = 0
+    segIndexRef.current = 1
+    baseSeedRef.current = hashString(stroke.id)
 
-    drawStrokeSegment(ctx, tool, point, point)
-    if (soundEnabled) playRandomBlip()
+    // Initial dab, matching renderStroke's replay of a single-point (or
+    // just-started) stroke exactly — see renderStroke.ts for why that match
+    // matters.
+    renderSegment(ctx, tool, point, point, 0, baseSeedRef.current)
+    if (soundEnabled) playToolSound(tool)
   }
 
   function handlePointerMove(e: ReactPointerEvent<HTMLCanvasElement>): void {
@@ -126,7 +153,9 @@ export function Canvas() {
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]
     for (const native of events) {
       const point = pointFromEvent(canvas, native)
-      drawStrokeSegment(ctx, stroke.tool, cursor, point)
+      renderSegment(ctx, stroke.tool, cursor, point, traveledRef.current, baseSeedRef.current + segIndexRef.current)
+      traveledRef.current += distance(cursor, point)
+      segIndexRef.current += 1
       stroke.points.push(point)
       cursor = point
     }
@@ -155,13 +184,23 @@ export function Canvas() {
       const t = window.setTimeout(() => {
         canvas.style.filter = ''
       }, 500)
-      return () => window.clearTimeout(t)
+      // If another chaos event fires before this one's timeout, React runs
+      // this cleanup first — clearing just the timer (and not the style
+      // too) would leave the canvas permanently inverted, since nothing
+      // would ever reset it back.
+      return () => {
+        window.clearTimeout(t)
+        canvas.style.filter = ''
+      }
     }
 
     if (chaosEvent.effect === 'shake') {
       canvas.classList.add('animate-chaos-shake')
       const t = window.setTimeout(() => canvas.classList.remove('animate-chaos-shake'), 400)
-      return () => window.clearTimeout(t)
+      return () => {
+        window.clearTimeout(t)
+        canvas.classList.remove('animate-chaos-shake')
+      }
     }
 
     if (chaosEvent.effect === 'flash') {
@@ -172,27 +211,27 @@ export function Canvas() {
       const t = window.setTimeout(() => {
         overlay.style.opacity = '0'
       }, 180)
-      return () => window.clearTimeout(t)
+      return () => {
+        window.clearTimeout(t)
+        overlay.style.opacity = '0'
+      }
     }
 
     if (chaosEvent.effect === 'confetti') {
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
+      // Logged as real strokes (via addStrokes) rather than drawn directly
+      // to the canvas — otherwise the burst would vanish the next time
+      // anything triggers a full redraw (e.g. the very next brush stroke),
+      // since redraw rebuilds the canvas purely from the stroke log.
       const { width, height } = container.getBoundingClientRect()
       const bursts = randInt(20, 40)
+      const newStrokes: Stroke[] = []
       for (let i = 0; i < bursts; i++) {
-        const point: StrokePoint = { x: randFloat(0, width), y: randFloat(0, height), pressure: 1 }
-        const tool: ToolState = {
-          brush: pick(BRUSH_TYPES),
-          size: randInt(6, 30),
-          opacity: randFloat(0.6, 1),
-          color: randomColor(),
-        }
-        drawStrokeSegment(ctx, tool, point, point)
+        newStrokes.push(randomStampStroke(randFloat(0, width), randFloat(0, height)))
       }
+      addStrokes(newStrokes)
     }
     return undefined
-  }, [chaosEvent])
+  }, [chaosEvent, addStrokes])
 
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-white">

@@ -2,10 +2,11 @@ import { useAppStore } from '../state/useAppStore'
 import type { RandomizableProp } from '../types'
 
 const PROP_LABELS: Record<RandomizableProp, string> = {
-  brush: 'Brush shape',
+  tool: 'Tool (brush/effect)',
   size: 'Size',
   opacity: 'Opacity',
   color: 'Color',
+  style: 'Style (gradient/blend/filter)',
 }
 
 export function SurpriseModePanel({ onClose }: { onClose: () => void }) {

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { canvasElementRef } from '../lib/canvasRef'
 import { useAppStore } from '../state/useAppStore'
-import { BRUSH_ICONS } from '../types'
+import { TOOL_ICONS, toolKindKey } from '../types'
 import { SurpriseModePanel } from './SurpriseModePanel'
 
 function ToolButton({
@@ -45,6 +45,8 @@ export function Toolbar() {
   const surpriseActive = useAppStore((s) => s.surpriseActive)
   const [surpriseOpen, setSurpriseOpen] = useState(false)
 
+  const kindKey = toolKindKey(tool.kind)
+
   function handleExport(): void {
     const canvas = canvasElementRef.current
     if (!canvas) return
@@ -69,26 +71,33 @@ export function Toolbar() {
       <div className="flex items-center gap-1.5">
         <ToolButton label="🎨" title="Random color" onClick={() => randomize(['color'])} />
         <ToolButton
-          label={BRUSH_ICONS[tool.brush]}
-          title="Random brush"
-          onClick={() => randomize(['brush'])}
+          label={TOOL_ICONS[kindKey] ?? '🖌️'}
+          title="Random tool (brush shape or effect tool)"
+          onClick={() => randomize(['tool'])}
         />
         <ToolButton label="📏" title="Random size" onClick={() => randomize(['size'])} />
         <ToolButton label="💧" title="Random opacity" onClick={() => randomize(['opacity'])} />
+        <ToolButton
+          label="✨"
+          title="Random style (gradient/rainbow, blend mode, filter)"
+          onClick={() => randomize(['style'])}
+        />
         <ToolButton label="🎲" title="Randomize everything" onClick={randomizeAll} />
       </div>
 
       <div
-        className="ml-1 hidden h-10 items-center gap-2 rounded-xl border-2 border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-600 sm:flex"
+        className="ml-1 hidden h-10 items-center gap-2 rounded-xl border-2 border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-600 lg:flex"
         title="Current tool"
       >
         <span
           className="inline-block h-5 w-5 rounded-full border border-slate-300"
           style={{ backgroundColor: tool.color, opacity: tool.opacity }}
         />
-        <span className="capitalize">{tool.brush}</span>
+        <span className="capitalize">{kindKey}</span>
         <span>{Math.round(tool.size)}px</span>
         <span>{Math.round(tool.opacity * 100)}%</span>
+        <span className="capitalize">{tool.colorMode}</span>
+        <span>{tool.blendMode}</span>
       </div>
 
       <div className="mx-1 h-8 w-px bg-slate-200" />
