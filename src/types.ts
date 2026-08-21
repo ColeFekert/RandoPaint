@@ -107,5 +107,9 @@ export interface Stroke {
   points: StrokePoint[]
 }
 
-/** The tool properties a random button (or Surprise Mode) can reroll. */
-export type RandomizableProp = 'tool' | 'size' | 'opacity' | 'color' | 'style'
+/** The tool properties a random button (or Surprise Mode) can reroll.
+ * 'brush' and 'effect' both reroll `tool.kind`, but constrained to their own
+ * class — Normal Brushes (deposit color) vs Effect Tools (manipulate
+ * whatever's already painted) — so a user who only wants to keep painting
+ * doesn't get an effect tool that (looking) does nothing on blank canvas. */
+export type RandomizableProp = 'brush' | 'effect' | 'size' | 'opacity' | 'color' | 'style'

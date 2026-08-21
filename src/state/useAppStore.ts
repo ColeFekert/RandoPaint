@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { BLEND_MODES, COLOR_MODES, FILTERS } from '../types'
 import type { RandomizableProp, Stroke, ToolState } from '../types'
-import { pick, randFloat, randInt, randomColor, randomToolKind } from '../lib/random'
+import { pick, randFloat, randInt, randomBrushKind, randomColor, randomEffectKind, randomToolKind } from '../lib/random'
 import { clearSavedStrokes, loadStrokes, saveStrokes } from '../lib/storage'
 
 export type ChaosEffect = 'invert' | 'flash' | 'confetti' | 'shake'
@@ -64,7 +64,7 @@ export const useAppStore = create<AppState>((set) => ({
   soundEnabled: true,
 
   surpriseActive: false,
-  surpriseProps: { tool: true, size: true, opacity: true, color: true, style: true },
+  surpriseProps: { brush: true, effect: true, size: true, opacity: true, color: true, style: true },
   surpriseChaos: false,
 
   chaosEvent: null,
@@ -73,7 +73,8 @@ export const useAppStore = create<AppState>((set) => ({
     set((state) => {
       const next: ToolState = { ...state.tool }
       for (const prop of props) {
-        if (prop === 'tool') next.kind = randomToolKind()
+        if (prop === 'brush') next.kind = randomBrushKind()
+        if (prop === 'effect') next.kind = randomEffectKind()
         if (prop === 'size') next.size = randomSize()
         if (prop === 'opacity') next.opacity = randomOpacity()
         if (prop === 'color') {

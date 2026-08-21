@@ -33,10 +33,20 @@ export function randomColor(): string {
 }
 
 /** Picks a brush shape most of the time, an effect tool sometimes — brushes
- * outnumber effects, so this also weights toward "still mostly painting". */
+ * outnumber effects, so this also weights toward "still mostly painting".
+ * Used by "randomize everything"; the two explicit random buttons use
+ * randomBrushKind()/randomEffectKind() to stay within one class. */
 export function randomToolKind(): ToolKind {
   return pickWeighted<ToolKind>([
-    { value: { type: 'brush', shape: pick(BRUSH_SHAPES) }, weight: 7 },
-    { value: { type: 'effect', effect: pick(EFFECT_TOOLS) }, weight: 3 },
+    { value: randomBrushKind(), weight: 7 },
+    { value: randomEffectKind(), weight: 3 },
   ])
+}
+
+export function randomBrushKind(): ToolKind {
+  return { type: 'brush', shape: pick(BRUSH_SHAPES) }
+}
+
+export function randomEffectKind(): ToolKind {
+  return { type: 'effect', effect: pick(EFFECT_TOOLS) }
 }

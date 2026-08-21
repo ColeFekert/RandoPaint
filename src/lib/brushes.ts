@@ -319,14 +319,40 @@ function drawEraserSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to:
 
 function applyBlurStamp(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
   const dpr = devicePixelRatio()
-  const logicalW = ctx.canvas.width / dpr
-  const logicalH = ctx.canvas.height / dpr
+  const cw = ctx.canvas.width
+  const ch = ctx.canvas.height
+
+  // Redrawing the *entire* canvas through a blur filter for every single
+  // stamp along a stroke is O(canvas size) work repeated dozens of times
+  // per drag — easily enough to lock up the tab on a normal HiDPI display.
+  // Only the small region around this stamp (plus a little padding, since
+  // blur needs surrounding pixels for a correct result at the edges) needs
+  // to be touched.
+  const padding = radius * 1.5
+  const leftDev = Math.max(0, Math.floor((x - radius - padding) * dpr))
+  const topDev = Math.max(0, Math.floor((y - radius - padding) * dpr))
+  const rightDev = Math.min(cw, Math.ceil((x + radius + padding) * dpr))
+  const bottomDev = Math.min(ch, Math.ceil((y + radius + padding) * dpr))
+  const wDev = rightDev - leftDev
+  const hDev = bottomDev - topDev
+  if (wDev <= 0 || hDev <= 0) return
+
   ctx.save()
   ctx.beginPath()
   ctx.arc(x, y, radius, 0, Math.PI * 2)
   ctx.clip()
   ctx.filter = `blur(${Math.max(1, radius * 0.3)}px)`
-  ctx.drawImage(ctx.canvas, 0, 0, ctx.canvas.width, ctx.canvas.height, 0, 0, logicalW, logicalH)
+  ctx.drawImage(
+    ctx.canvas,
+    leftDev,
+    topDev,
+    wDev,
+    hDev,
+    leftDev / dpr,
+    topDev / dpr,
+    wDev / dpr,
+    hDev / dpr,
+  )
   ctx.restore()
 }
 

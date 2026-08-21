@@ -46,6 +46,7 @@ export function Toolbar() {
   const [surpriseOpen, setSurpriseOpen] = useState(false)
 
   const kindKey = toolKindKey(tool.kind)
+  const kindClass = tool.kind.type === 'brush' ? 'Brush' : 'Effect'
 
   function handleExport(): void {
     const canvas = canvasElementRef.current
@@ -71,9 +72,14 @@ export function Toolbar() {
       <div className="flex items-center gap-1.5">
         <ToolButton label="🎨" title="Random color" onClick={() => randomize(['color'])} />
         <ToolButton
-          label={TOOL_ICONS[kindKey] ?? '🖌️'}
-          title="Random tool (brush shape or effect tool)"
-          onClick={() => randomize(['tool'])}
+          label="🖌️"
+          title="Random brush (paints color — round, star, spray, etc.)"
+          onClick={() => randomize(['brush'])}
+        />
+        <ToolButton
+          label="🪄"
+          title="Random effect tool (works on existing pixels — blur, smear, eraser, etc.)"
+          onClick={() => randomize(['effect'])}
         />
         <ToolButton label="📏" title="Random size" onClick={() => randomize(['size'])} />
         <ToolButton label="💧" title="Random opacity" onClick={() => randomize(['opacity'])} />
@@ -93,7 +99,16 @@ export function Toolbar() {
           className="inline-block h-5 w-5 rounded-full border border-slate-300"
           style={{ backgroundColor: tool.color, opacity: tool.opacity }}
         />
-        <span className="capitalize">{kindKey}</span>
+        <span
+          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+            tool.kind.type === 'brush' ? 'bg-fuchsia-100 text-fuchsia-700' : 'bg-sky-100 text-sky-700'
+          }`}
+        >
+          {kindClass}
+        </span>
+        <span className="capitalize">
+          {TOOL_ICONS[kindKey] ?? ''} {kindKey}
+        </span>
         <span>{Math.round(tool.size)}px</span>
         <span>{Math.round(tool.opacity * 100)}%</span>
         <span className="capitalize">{tool.colorMode}</span>

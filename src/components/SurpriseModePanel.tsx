@@ -2,7 +2,8 @@ import { useAppStore } from '../state/useAppStore'
 import type { RandomizableProp } from '../types'
 
 const PROP_LABELS: Record<RandomizableProp, string> = {
-  tool: 'Tool (brush/effect)',
+  brush: 'Brush shape',
+  effect: 'Effect tool',
   size: 'Size',
   opacity: 'Opacity',
   color: 'Color',
