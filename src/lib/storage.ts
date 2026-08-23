@@ -9,6 +9,15 @@ import type { Stroke, StrokePoint, ToolKind, ToolState } from '../types'
 // wrote a malformed stroke, etc).
 const STROKES_KEY = 'randopaint:strokes:v2'
 
+// Caps how much painting history gets persisted (and therefore replayed on
+// the next load). The in-memory strokes array during an active session is
+// NOT capped — you never lose anything mid-session — but a long enough
+// session's *saved* data, left uncapped, eventually does two bad things: it
+// creeps toward localStorage's ~5-10MB quota (silent save failures beyond
+// that), and it makes the next page load replay all of it before the app
+// becomes interactive. Keeping only the most recent slice bounds both.
+const MAX_PERSISTED_STROKES = 300
+
 function isToolKind(value: unknown): value is ToolKind {
   if (typeof value !== 'object' || value === null || !('type' in value)) return false
   const kind = value as { type: unknown }
@@ -58,7 +67,8 @@ function isStroke(value: unknown): value is Stroke {
 
 export function saveStrokes(strokes: Stroke[]): void {
   try {
-    localStorage.setItem(STROKES_KEY, JSON.stringify(strokes))
+    const toPersist = strokes.length > MAX_PERSISTED_STROKES ? strokes.slice(-MAX_PERSISTED_STROKES) : strokes
+    localStorage.setItem(STROKES_KEY, JSON.stringify(toPersist))
   } catch {
     // Storage full or unavailable (e.g. private browsing) — drawing still works, just won't persist.
   }

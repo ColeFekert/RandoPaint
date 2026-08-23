@@ -9,7 +9,7 @@ import { useAppStore } from '../state/useAppStore'
 import { BLEND_MODES, COLOR_MODES } from '../types'
 import type { Stroke, StrokePoint, ToolState } from '../types'
 
-function redrawAll(ctx: CanvasRenderingContext2D, width: number, height: number, strokes: Stroke[]): void {
+function clearToWhite(ctx: CanvasRenderingContext2D, width: number, height: number): void {
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
@@ -17,9 +17,54 @@ function redrawAll(ctx: CanvasRenderingContext2D, width: number, height: number,
 
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, width, height)
+}
 
-  for (const stroke of strokes) {
-    renderStroke(ctx, stroke)
+// Rendering the whole history in one synchronous pass blocks the entire
+// page — not just the canvas — for as long as it takes, since it's all one
+// JS call stack with nothing to yield to the browser in between. For a
+// painting session with a lot of history that's multiple seconds of
+// everything (including the toolbar) being unresponsive, which reads
+// exactly like "the app is frozen" even though it's just working through a
+// backlog. Individual strokes vary hugely in cost (a 3-point tap vs. a
+// 2000-point sweep with a heavy effect tool), so chunking by a fixed stroke
+// count per frame can't reliably stay under budget — chunking by a time
+// budget per frame does, regardless of what mix of strokes it hits.
+const FRAME_TIME_BUDGET_MS = 12
+
+/** Rebuilds the canvas from scratch (blank + replay every stroke), spread
+ * across animation frames so the page stays responsive throughout. Returns
+ * a cancel function — call it if a newer rebuild supersedes this one before
+ * it finishes (e.g. a resize while a big initial load is still replaying). */
+function redrawAllChunked(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  strokes: Stroke[],
+  onProgress: (paintedCount: number) => void,
+): () => void {
+  clearToWhite(ctx, width, height)
+
+  let index = 0
+  let cancelled = false
+  let frameId = 0
+
+  function step(): void {
+    if (cancelled) return
+    const start = performance.now()
+    while (index < strokes.length && performance.now() - start < FRAME_TIME_BUDGET_MS) {
+      renderStroke(ctx, strokes[index])
+      index++
+    }
+    onProgress(index)
+    if (index < strokes.length) {
+      frameId = requestAnimationFrame(step)
+    }
+  }
+
+  frameId = requestAnimationFrame(step)
+  return () => {
+    cancelled = true
+    cancelAnimationFrame(frameId)
   }
 }
 
@@ -68,6 +113,14 @@ export function Canvas() {
   // canvas bitmap — see the "paint new strokes" effect below for why this
   // matters.
   const paintedCountRef = useRef(0)
+  // Cancels an in-progress chunked rebuild, if one is running (e.g. a
+  // resize superseding the initial load before it finished).
+  const cancelRebuildRef = useRef<(() => void) | null>(null)
+  // While a big rebuild is still replaying in the background, block new
+  // strokes from starting — avoids the rare race of a hand-drawn stroke
+  // landing in the middle of the chunked loader's own progress through
+  // older history.
+  const rebuildingRef = useRef(false)
 
   const strokes = useAppStore((s) => s.strokes)
   const soundEnabled = useAppStore((s) => s.soundEnabled)
@@ -101,15 +154,27 @@ export function Canvas() {
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      cancelRebuildRef.current?.()
+      paintedCountRef.current = 0
+      rebuildingRef.current = true
       const currentStrokes = useAppStore.getState().strokes
-      redrawAll(ctx, width, height, currentStrokes)
-      paintedCountRef.current = currentStrokes.length
+      cancelRebuildRef.current = redrawAllChunked(ctx, width, height, currentStrokes, (count) => {
+        paintedCountRef.current = count
+        if (count >= currentStrokes.length) {
+          rebuildingRef.current = false
+          cancelRebuildRef.current = null
+        }
+      })
     }
 
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(container)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      cancelRebuildRef.current?.()
+    }
   }, [])
 
   // Paint whatever's new in the stroke log since we last painted — NOT a
@@ -130,13 +195,17 @@ export function Canvas() {
     if (!canvas || !container || !ctx) return
 
     if (strokes.length < paintedCountRef.current) {
-      // Shrank — only happens via Clear. Full rebuild from a blank canvas.
+      // Shrank — only happens via Clear. A blank canvas is instant either
+      // way (there's nothing to replay), so no need for the chunked path.
+      cancelRebuildRef.current?.()
+      rebuildingRef.current = false
       const { width, height } = container.getBoundingClientRect()
-      redrawAll(ctx, width, height, strokes)
+      clearToWhite(ctx, width, height)
       paintedCountRef.current = strokes.length
       return
     }
 
+    if (rebuildingRef.current) return // let the in-progress chunked rebuild catch up on its own
     for (let i = paintedCountRef.current; i < strokes.length; i++) {
       renderStroke(ctx, strokes[i])
     }
@@ -147,6 +216,9 @@ export function Canvas() {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
+    // A big painting's still loading in — let it finish rather than risk a
+    // new stroke landing mid-replay (see the chunked rebuild above).
+    if (rebuildingRef.current) return
 
     canvas.setPointerCapture(e.pointerId)
     const tool = useAppStore.getState().tool
