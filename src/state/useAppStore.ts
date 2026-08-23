@@ -2,10 +2,20 @@ import { create } from 'zustand'
 import { BLEND_MODES, COLOR_MODES, FILTERS } from '../types'
 import type { RandomizableProp, Stroke, ToolState } from '../types'
 import { pick, randFloat, randInt, randomBrushKind, randomColor, randomEffectKind, randomToolKind } from '../lib/random'
-import { clearSavedStrokes, loadStrokes, saveStrokes } from '../lib/storage'
 
 export type ChaosEffect = 'invert' | 'flash' | 'confetti' | 'shake'
 const CHAOS_EFFECTS: ChaosEffect[] = ['invert', 'flash', 'confetti', 'shake']
+
+// RandoPaint never persists your painting — reload and it's gone (export as
+// PNG if you want to keep it). Earlier versions did auto-save to
+// localStorage; this cleans up any leftover data from that so it doesn't
+// just sit there orphaned forever.
+try {
+  localStorage.removeItem('randopaint:strokes:v1')
+  localStorage.removeItem('randopaint:strokes:v2')
+} catch {
+  // Storage unavailable (e.g. private browsing) — nothing to clean up.
+}
 
 const MIN_SIZE = 4
 const MAX_SIZE = 70
@@ -60,7 +70,7 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set) => ({
   tool: randomTool(),
-  strokes: loadStrokes(),
+  strokes: [],
   soundEnabled: true,
 
   surpriseActive: false,
@@ -92,24 +102,11 @@ export const useAppStore = create<AppState>((set) => ({
 
   randomizeAll: () => set({ tool: randomTool() }),
 
-  addStroke: (stroke) =>
-    set((state) => {
-      const strokes = [...state.strokes, stroke]
-      saveStrokes(strokes)
-      return { strokes }
-    }),
+  addStroke: (stroke) => set((state) => ({ strokes: [...state.strokes, stroke] })),
 
-  addStrokes: (newStrokes) =>
-    set((state) => {
-      const strokes = [...state.strokes, ...newStrokes]
-      saveStrokes(strokes)
-      return { strokes }
-    }),
+  addStrokes: (newStrokes) => set((state) => ({ strokes: [...state.strokes, ...newStrokes] })),
 
-  clearCanvas: () => {
-    clearSavedStrokes()
-    set({ strokes: [] })
-  },
+  clearCanvas: () => set({ strokes: [] }),
 
   toggleSound: () => set((state) => ({ soundEnabled: !state.soundEnabled })),
 

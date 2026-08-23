@@ -28,16 +28,22 @@ tool, size, opacity, color, or style — you can only roll the dice.
   on its own.
 - **Surprise Mode** (🔀): opt in to which properties (and optionally chaos
   events) get auto-rerolled at random intervals while it's active.
-- Auto-saves your strokes to `localStorage` and restores them on reload;
-  export the canvas as a PNG at any time.
+- No persistence — reload and the canvas is blank. Export as a PNG (💾) if
+  you want to keep a painting; that's the only "save."
 
 ## Architecture notes
 
 Every stroke is stored as a serializable event
 (`{ tool, points[] }` — see [src/types.ts](src/types.ts)) rather than just
-painted pixels. That's what makes local persistence/export/replay possible
-now, and it's also the natural shape to broadcast over a websocket later if
-a shared live canvas gets built.
+painted pixels, kept in memory only for the current session (nothing is
+persisted — see "No persistence" above). That in-memory log is what makes
+export/replay-on-resize possible, and it's also the natural shape to
+broadcast over a websocket later if a shared live canvas gets built.
+
+Canvas resizing (and any other full-canvas rebuild) replays that log in
+small time-boxed batches per animation frame rather than all at once, so
+the page stays responsive even mid-replay for a long painting session —
+see `redrawAllChunked` in [src/components/Canvas.tsx](src/components/Canvas.tsx).
 
 Stamp-style brushes (spray, star, confetti, heart, hairy) use a **seeded
 PRNG** ([src/lib/prng.ts](src/lib/prng.ts)) keyed off each stroke's id, not
@@ -72,10 +78,7 @@ npm run build:standalone
 Produces a single `dist-standalone/index.html` with all JS/CSS inlined (no
 external requests at all — the app uses no fonts, images, or network calls
 to begin with). Upload that one file anywhere and `<iframe src="...">` it,
-or embed it directly via `srcdoc`. Note: `localStorage` auto-save is scoped
-per-origin, so it'll persist normally when served from a URL, but may not
-persist reliably if loaded via `srcdoc` (treated as an opaque origin in some
-browsers).
+or embed it directly via `srcdoc`.
 
 ## Scripts
 
