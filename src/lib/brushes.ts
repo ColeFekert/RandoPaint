@@ -33,6 +33,17 @@ function devicePixelRatio(): number {
 // Paint brushes
 // ---------------------------------------------------------------------------
 
+// Note: none of the functions below call ctx.save()/restore() themselves,
+// even though most of them set fillStyle/strokeStyle/globalAlpha/etc. —
+// renderStroke.ts's renderSegment() already wraps *every* call into
+// drawStrokeSegment in its own save()/restore(), so per-function pairs here
+// would just be redundant nesting paid on every single stamp/segment of
+// every stroke. The exceptions that still save/restore themselves
+// (applyBlurStamp, drawHeart) do so because they run *multiple times within
+// one segment* via eachStampAlong and use clip()/transforms that would
+// otherwise stack up across those repeated calls — that isolation is real,
+// not redundant.
+
 function drawLineSegment(
   ctx: CanvasRenderingContext2D,
   from: StrokePoint,
@@ -40,7 +51,6 @@ function drawLineSegment(
   tool: ToolState,
   cap: CanvasLineCap,
 ): void {
-  ctx.save()
   ctx.globalAlpha = tool.opacity
   ctx.strokeStyle = tool.color
   ctx.lineCap = cap
@@ -50,7 +60,6 @@ function drawLineSegment(
   ctx.moveTo(from.x, from.y)
   ctx.lineTo(to.x, to.y)
   ctx.stroke()
-  ctx.restore()
 }
 
 function drawDashedSegment(
@@ -61,7 +70,6 @@ function drawDashedSegment(
   seg: SegmentContext,
 ): void {
   const width = widthFor(tool, (from.pressure + to.pressure) / 2)
-  ctx.save()
   ctx.globalAlpha = tool.opacity
   ctx.strokeStyle = tool.color
   ctx.lineCap = 'round'
@@ -72,7 +80,6 @@ function drawDashedSegment(
   ctx.moveTo(from.x, from.y)
   ctx.lineTo(to.x, to.y)
   ctx.stroke()
-  ctx.restore()
 }
 
 /** Fixed-angle "nib" brush: draws a quad between the two points, like a flat
@@ -88,7 +95,6 @@ function drawCalligraphySegment(
   const dx = Math.cos(angle) * (width / 2)
   const dy = Math.sin(angle) * (Math.max(1, width * 0.35) / 2)
 
-  ctx.save()
   ctx.globalAlpha = tool.opacity
   ctx.fillStyle = tool.color
   ctx.beginPath()
@@ -98,7 +104,6 @@ function drawCalligraphySegment(
   ctx.lineTo(to.x - dx, to.y - dy)
   ctx.closePath()
   ctx.fill()
-  ctx.restore()
 }
 
 /** Walks from `from` to `to` in fixed-distance steps, calling `place` at
@@ -126,7 +131,6 @@ function drawSpraySegment(
   seg: SegmentContext,
 ): void {
   const rng = mulberry32(seg.seed)
-  ctx.save()
   ctx.fillStyle = tool.color
   eachStampAlong(from, to, Math.max(4, tool.size * 0.25), (x, y, pressure) => {
     const radius = widthFor(tool, pressure)
@@ -140,7 +144,6 @@ function drawSpraySegment(
       ctx.fill()
     }
   })
-  ctx.restore()
 }
 
 function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, rotation: number): void {
@@ -167,13 +170,11 @@ function drawStarSegment(
   seg: SegmentContext,
 ): void {
   const rng = mulberry32(seg.seed)
-  ctx.save()
   ctx.fillStyle = tool.color
   ctx.globalAlpha = tool.opacity
   eachStampAlong(from, to, Math.max(6, tool.size * 0.9), (x, y, pressure) => {
     drawStar(ctx, x, y, widthFor(tool, pressure) / 1.6, rng() * Math.PI * 2)
   })
-  ctx.restore()
 }
 
 function drawPolygon(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, sides: number, rotation: number): void {
@@ -198,13 +199,11 @@ function drawPolygonSegment(
   sides: number,
 ): void {
   const rng = mulberry32(seg.seed)
-  ctx.save()
   ctx.fillStyle = tool.color
   ctx.globalAlpha = tool.opacity
   eachStampAlong(from, to, Math.max(6, tool.size * 0.8), (x, y, pressure) => {
     drawPolygon(ctx, x, y, widthFor(tool, pressure) / 1.6, sides, rng() * Math.PI * 2)
   })
-  ctx.restore()
 }
 
 function drawHeart(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, rotation: number): void {
@@ -233,13 +232,11 @@ function drawHeartSegment(
   seg: SegmentContext,
 ): void {
   const rng = mulberry32(seg.seed)
-  ctx.save()
   ctx.fillStyle = tool.color
   ctx.globalAlpha = tool.opacity
   eachStampAlong(from, to, Math.max(8, tool.size), (x, y, pressure) => {
     drawHeart(ctx, x, y, widthFor(tool, pressure), (rng() - 0.5) * 0.6)
   })
-  ctx.restore()
 }
 
 function drawConfettiSegment(
@@ -250,7 +247,6 @@ function drawConfettiSegment(
   seg: SegmentContext,
 ): void {
   const rng = mulberry32(seg.seed)
-  ctx.save()
   ctx.globalAlpha = tool.opacity
   eachStampAlong(from, to, Math.max(6, tool.size * 0.6), (x, y, pressure) => {
     const radius = widthFor(tool, pressure) * 0.6
@@ -265,7 +261,6 @@ function drawConfettiSegment(
       ctx.fill()
     }
   })
-  ctx.restore()
 }
 
 function drawHairySegment(
@@ -282,7 +277,6 @@ function drawHairySegment(
   const nx = Math.cos(angle + Math.PI / 2)
   const ny = Math.sin(angle + Math.PI / 2)
 
-  ctx.save()
   ctx.strokeStyle = tool.color
   ctx.lineCap = 'round'
   for (let i = 0; i < strands; i++) {
@@ -294,7 +288,6 @@ function drawHairySegment(
     ctx.lineTo(to.x + nx * offset, to.y + ny * offset)
     ctx.stroke()
   }
-  ctx.restore()
 }
 
 // ---------------------------------------------------------------------------
@@ -305,7 +298,6 @@ function drawHairySegment(
 // ---------------------------------------------------------------------------
 
 function drawEraserSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to: StrokePoint, tool: ToolState): void {
-  ctx.save()
   ctx.globalCompositeOperation = 'destination-out'
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -314,7 +306,6 @@ function drawEraserSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to:
   ctx.moveTo(from.x, from.y)
   ctx.lineTo(to.x, to.y)
   ctx.stroke()
-  ctx.restore()
 }
 
 function applyBlurStamp(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
@@ -363,13 +354,15 @@ function drawBlurSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to: S
 }
 
 function applyInvertStamp(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
-  ctx.save()
+  // Every stamp in a drawInvertSegment call wants the same
+  // compositeOperation/fillStyle, so — unlike applyBlurStamp's clip() —
+  // there's nothing here that needs isolating between repeated calls; the
+  // outer renderSegment save/restore is enough.
   ctx.beginPath()
   ctx.arc(x, y, radius, 0, Math.PI * 2)
   ctx.globalCompositeOperation = 'difference'
   ctx.fillStyle = '#ffffff'
   ctx.fill()
-  ctx.restore()
 }
 
 function drawInvertSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to: StrokePoint, tool: ToolState): void {
@@ -379,10 +372,13 @@ function drawInvertSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to:
 }
 
 function drawSmearSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to: StrokePoint, tool: ToolState): void {
+  // Only clips once per call (unlike applyBlurStamp, this isn't called
+  // repeatedly within one segment via eachStampAlong), so there's no risk
+  // of the clip region stacking — the outer renderSegment restore() is
+  // enough to remove it before the next segment.
   const dpr = devicePixelRatio()
   const radius = widthFor(tool, (from.pressure + to.pressure) / 2)
   const size = radius * 2
-  ctx.save()
   ctx.beginPath()
   ctx.arc(to.x, to.y, radius, 0, Math.PI * 2)
   ctx.clip()
@@ -391,7 +387,6 @@ function drawSmearSegment(ctx: CanvasRenderingContext2D, from: StrokePoint, to: 
   const sy = (from.y - radius) * dpr
   const sSize = size * dpr
   ctx.drawImage(ctx.canvas, sx, sy, sSize, sSize, to.x - radius, to.y - radius, size, size)
-  ctx.restore()
 }
 
 /** Shared bounding-box + circular-mask setup for the pixel-quantizing effects
