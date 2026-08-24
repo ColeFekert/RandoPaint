@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { canvasElementRef } from '../lib/canvasRef'
 import { hashString } from '../lib/prng'
@@ -119,8 +119,11 @@ export function Canvas() {
   // While a big rebuild is still replaying in the background, block new
   // strokes from starting — avoids the rare race of a hand-drawn stroke
   // landing in the middle of the chunked loader's own progress through
-  // older history.
+  // older history. Mirrored into React state (rebuildProgress below) purely
+  // so the "Thinking and Painting…" indicator can render — the ref stays
+  // the source of truth for the synchronous checks in event handlers.
   const rebuildingRef = useRef(false)
+  const [rebuildProgress, setRebuildProgress] = useState<{ done: number; total: number } | null>(null)
 
   const strokes = useAppStore((s) => s.strokes)
   const soundEnabled = useAppStore((s) => s.soundEnabled)
@@ -157,11 +160,21 @@ export function Canvas() {
 
       cancelRebuildRef.current?.()
       paintedCountRef.current = 0
-      rebuildingRef.current = true
       const currentStrokes = useAppStore.getState().strokes
+      rebuildingRef.current = true
       cancelRebuildRef.current = redrawAllChunked(ctx, width, height, currentStrokes, (count) => {
         paintedCountRef.current = count
-        if (count >= currentStrokes.length) {
+        const finished = count >= currentStrokes.length
+        // No pre-emptive "show immediately, hide once we know better" — a
+        // rebuild that fits in one frame (the overwhelming common case;
+        // even tens of thousands of points usually do) reports "finished"
+        // on this very first progress call, so the indicator never shows
+        // at all for it. It only appears once we've *observed* that a
+        // frame's budget genuinely wasn't enough — evidence, not a guess
+        // at a stroke-count threshold that doesn't actually correlate with
+        // how expensive those strokes are to render.
+        setRebuildProgress(finished ? null : { done: count, total: currentStrokes.length })
+        if (finished) {
           rebuildingRef.current = false
           cancelRebuildRef.current = null
         }
@@ -199,6 +212,7 @@ export function Canvas() {
       // way (there's nothing to replay), so no need for the chunked path.
       cancelRebuildRef.current?.()
       rebuildingRef.current = false
+      setRebuildProgress(null)
       const { width, height } = container.getBoundingClientRect()
       clearToWhite(ctx, width, height)
       paintedCountRef.current = strokes.length
@@ -349,6 +363,21 @@ export function Canvas() {
         ref={chaosOverlayRef}
         className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300"
       />
+      {rebuildProgress && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/40">
+          <div className="flex items-center gap-3 rounded-xl border-2 border-fuchsia-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-lg">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-fuchsia-300 border-t-fuchsia-600" />
+            <span>
+              Thinking and Painting…
+              {rebuildProgress.total > 0 && (
+                <span className="ml-1 tabular-nums text-slate-400">
+                  {Math.round((rebuildProgress.done / rebuildProgress.total) * 100)}%
+                </span>
+              )}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
